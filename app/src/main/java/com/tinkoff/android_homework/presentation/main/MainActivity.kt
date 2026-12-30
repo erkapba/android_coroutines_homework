@@ -1,19 +1,3 @@
-package com.tinkoff.android_homework.presentation.main
-
-import android.os.Bundle
-import android.util.Log
-import android.widget.ProgressBar
-import android.widget.TextView
-import androidx.activity.viewModels
-import androidx.appcompat.app.AppCompatActivity
-import androidx.lifecycle.lifecycleScope
-import androidx.recyclerview.widget.LinearLayoutManager
-import androidx.recyclerview.widget.RecyclerView
-import com.tinkoff.android_homework.R
-import com.tinkoff.android_homework.presentation.adapter.OperationAdapter
-import dagger.hilt.android.AndroidEntryPoint
-import kotlinx.coroutines.launch
-
 @AndroidEntryPoint
 class MainActivity : AppCompatActivity() {
 
@@ -42,19 +26,23 @@ class MainActivity : AppCompatActivity() {
 
         subscribeToOperations()
         subscribeToTotal()
-
     }
 
     private fun subscribeToTotal() {
-        viewModel.onTotalChanged = { totalItem ->
-            income.text = totalItem?.income.toString()
-            outcome.text = totalItem?.outcome.toString()
-            totalSum.text = totalItem?.total.toString()
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                viewModel.total
+                    .collect { totalItem ->
+                        income.text = totalItem?.income.toString()
+                outcome.text = totalItem?.outcome.toString()
+                totalSum.text = totalItem?.total.toString()
 
-            Log.e("TAGRTRT", "totalItem?.progress :${totalItem?.progress}")
-            progressBar.progress = totalItem?.progress?.toInt() ?: 0
+                Log.e("TAGRTRT", "totalItem?.progress :${totalItem?.progress}")
+                progressBar.progress = totalItem?.progress?.toInt() ?: 0
+            }
         }
     }
+}
 
     private fun subscribeToOperations() {
         lifecycleScope.launch {
