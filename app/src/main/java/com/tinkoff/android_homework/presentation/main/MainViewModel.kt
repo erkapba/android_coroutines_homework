@@ -1,25 +1,3 @@
-package com.tinkoff.android_homework.presentation.main
-
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.viewModelScope
-import com.tinkoff.android_homework.domain.main.usecases.SubscribeOperationsUseCase
-import com.tinkoff.android_homework.domain.main.usecases.SubscribeTotalUseCase
-import com.tinkoff.android_homework.presentation.mappers.operations.OperationToUiItemMapper
-import com.tinkoff.android_homework.presentation.model.operations.OperationItem
-import com.tinkoff.android_homework.presentation.model.operations.OperationType
-import com.tinkoff.android_homework.presentation.model.total.TotalItem
-import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.launch
-import javax.inject.Inject
-
-/**
- * @author d.shtaynmets
- */
 @HiltViewModel
 class MainViewModel @Inject constructor(
     private val subscribeTotalUseCase: SubscribeTotalUseCase,
@@ -30,42 +8,58 @@ class MainViewModel @Inject constructor(
     private val _operations: MutableStateFlow<List<OperationItem>> = MutableStateFlow(emptyList())
     val operations: StateFlow<List<OperationItem>> = _operations.asStateFlow()
 
-    var total: TotalItem? = null
-
-    lateinit var onTotalChanged :(TotalItem?) -> Unit
+    // Заменяем обычное поле на MutableStateFlow
+    private val _total = MutableStateFlow<TotalItem?>(null)
+    // Внешний доступ через StateFlow
+    val total: StateFlow<TotalItem?> = _total.asStateFlow()
 
     init {
         viewModelScope.launch {
-            _operations.value =
-                subscribeOperationsUseCase
-                    .invoke()
-                    .operations
-                    .map { uiMapper.invoke(it) }
-
-            total = subscribeTotalUseCase
-                .invoke()
-                .map { total ->
-                    val incomes = _operations
-                        .value
-                        .filter { it.operationType == OperationType.INCOME }
-                        .map { it.operationSum }.sum()
-
-                    val outcomes = _operations
-                        .value
-                        .filter { it.operationType == OperationType.OUTCOME }
-                        .map { it.operationSum }.sum()
-
-                    val progress = (outcomes.toFloat() / incomes.toFloat()) * 100f
-
-                    TotalItem(
-                        total = total.amount,
-                        income = incomes,
-                        outcome = outcomes,
-                        progress = progress
-                    )
-                }.first().also {
-                    onTotalChanged(it)
+            // Подписываемся на поток операций
+            subscribeOperationsUseCase.invoke()
+                .operations
+                .map { uiMapper.invoke(it) }
+                .collect { operationsList ->
+                    _operations.value = operationsList
+                    // При обновлении операций пересчитываем total
+                    updateTotal()
                 }
         }
+
+        // Дополнительно запускаем пересчёт total при старте
+        viewModelScope.launch {
+            updateTotal()
+        }
+    }
+
+    // Метод для пересчёта total на основе текущих операций
+    private suspend fun updateTotal() {
+        val currentOperations = _operations.value
+
+        val incomes = currentOperations
+            .filter { it.operationType == OperationType.INCOME }
+            .sumOf { it.operationSum }
+
+        val outcomes = currentOperations
+            .filter { it.operationType == OperationType.OUTCOME }
+            .sumOf { it.operationSum }
+
+        // Избегаем деления на ноль
+        val progress = if (incomes > 0) {
+            (outcomes.toFloat() / incomes.toFloat()) * 100f
+        } else {
+            0f
+        }
+
+        // Получаем текущее значение total из use case
+        val totalAmount = subscribeTotalUseCase.invoke().amount
+
+        // Обновляем состояние
+        _total.value = TotalItem(
+            total = totalAmount,
+            income = incomes,
+            outcome = outcomes,
+            progress = progress
+        )
     }
 }
